@@ -1,0 +1,308 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Agent Design Coach — Trigger → Search → Think → Respond</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    :root{--bg:#0b0c10;--card:#151822;--muted:#8aa1b2;--text:#eef3f8;--accent:#7bdcff}
+    body{font-family:Inter,system-ui,Arial;background:var(--bg);color:var(--text);margin:0}
+    .wrap{max-width:1100px;margin:0 auto;padding:24px}
+    .hero{display:flex;gap:20px;align-items:stretch;flex-wrap:wrap}
+    .card{background:var(--card);border-radius:16px;padding:18px;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+    .grow{flex:1;min-width:320px}
+    textarea{width:100%;min-height:140px;border:1px solid #2a3142;border-radius:12px;padding:12px;background:#0f1220;color:var(--text);font-size:14px}
+    button{background:var(--accent);border:0;color:#0a0f14;border-radius:12px;padding:12px 16px;font-weight:700;cursor:pointer}
+    .cols{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:18px}
+    pre{white-space:pre-wrap;background:#0f1220;border-radius:12px;padding:12px;color:#cfe6ff;overflow:auto}
+    .pill{display:inline-block;padding:4px 10px;border-radius:999px;background:#203049;color:#bfe1ff;margin-right:6px;margin-bottom:6px;font-size:12px}
+    .muted{color:var(--muted)}
+    .h{margin:8px 0}
+    .steps li{margin-bottom:6px}
+    .footer{margin-top:30px;color:var(--muted);font-size:12px}
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script>mermaid.initialize({ startOnLoad:false, theme:"dark" });</script>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Agent Design Coach</h1>
+    <p class="muted">Guided thinking for Glean AI Agents • baseline pattern: <b>Trigger → Search → Think → Respond</b> • add <b>Branch</b>/<b>Loop</b> when needed.</p>
+
+    <div class="hero">
+      <div class="card grow">
+        <h3 class="h">1) Describe the problem</h3>
+        <textarea id="problem" placeholder="e.g., When a support agent pastes a ticket link, analyze latest message, search for similar cases, and recommend next steps."></textarea>
+        <div style="margin-top:10px;display:flex;gap:10px;align-items:center">
+          <button id="go">Generate Plan</button>
+          <span id="status" class="muted"></span>
+        </div>
+      </div>
+      <div class="card" style="width:320px">
+        <h3 class="h">Patterns</h3>
+        <div>
+          <span class="pill">TRIGGER</span>
+          <span class="pill">SEARCH</span>
+          <span class="pill">THINK</span>
+          <span class="pill">RESPOND</span>
+          <span class="pill">BRANCH</span>
+          <span class="pill">LOOP</span>
+          <span class="pill">SUB-AGENT</span>
+        </div>
+        <p class="muted">Tip: branch on <i>exists/not found</i> or <i>confidence threshold</i>; loop for lists (tickets, PRs, leads); use sub-agents for reusable mini-flows.</p>
+      </div>
+    </div>
+
+            <div id="results" style="display:none">
+              <div class="cols" style="grid-template-columns: 1fr 1fr 1fr;">
+                <div class="card">
+                  <h3 class="h">AI Analysis</h3>
+                  <div id="analysis" class="muted"></div>
+                </div>
+                <div class="card">
+                  <h3 class="h">Recommended Flow</h3>
+                  <p id="summary" class="muted"></p>
+                  <ol id="steps" class="steps"></ol>
+                </div>
+                <div class="card">
+                  <h3 class="h">Recommended Sub-Agents</h3>
+                  <div id="subagents" class="muted"></div>
+                </div>
+              </div>
+
+              <div class="cols">
+                <div class="card">
+                  <h3 class="h">Mermaid Diagram</h3>
+                  <div style="margin-bottom: 8px; font-size: 12px; color: var(--muted);">
+                    💡 = Sub-agent available for this step
+                  </div>
+                  <div id="mwrap"><div class="muted">Generating…</div></div>
+                </div>
+                <div class="card">
+                  <h3 class="h">When to Branch / Loop</h3>
+                  <b>Branch when:</b>
+                  <ul id="branchList"></ul>
+                  <b>Loop when:</b>
+                  <ul id="loopList"></ul>
+                </div>
+              </div>
+
+              <div class="cols">
+                <div class="card">
+                  <h3 class="h">Glean Builder Checklist</h3>
+                  <ul id="checklist"></ul>
+                </div>
+                <div class="card">
+                  <h3 class="h">Glean Agent Library</h3>
+                  <p class="muted">These sub-agents are from the <a href="https://www.glean.com/agent-library" target="_blank" style="color: var(--accent);">Glean Agent Library</a> and can be integrated as sub-agents in your main flow.</p>
+                </div>
+              </div>
+
+              <div class="cols">
+                <div class="card">
+                  <h3 class="h">Raw Data</h3>
+                  <details>
+                    <summary>View JSON</summary>
+                    <pre id="raw"></pre>
+                  </details>
+                </div>
+                <div class="card">
+                  <h3 class="h">About Sub-Agents</h3>
+                  <p class="muted">Sub-agents are pre-built agents from Glean's library that can handle specific tasks within your main agent flow. They can replace or enhance individual nodes to make your agent more powerful and efficient.</p>
+                </div>
+              </div>
+            </div>
+
+    <div class="footer">No data leaves your browser except your problem text to the local API. Adjust backend URL inside this page if you deploy.</div>
+  </div>
+
+<script>
+const API_BASE = "http://127.0.0.1:5057";
+
+            function stepLine(n, subagents = []){
+              const io = []
+              if(n.inputs?.length) io.push(`Inputs: ${n.inputs.join(", ")}`);
+              if(n.outputs?.length) io.push(`Outputs: ${n.outputs.join(", ")}`);
+              if(n.condition) io.push(`Condition: ${n.condition}`);
+              const meta = io.length ? `<div class="muted" style="font-size:12px">${io.join(" • ")}</div>` : "";
+              
+              // Check if any sub-agents can replace or enhance this node
+              const relevantSubagents = subagents.filter(agent => 
+                agent.integration_points && agent.integration_points.some(point => 
+                  point.includes(n.id) || point.includes(n.type.toLowerCase()) || 
+                  point.toLowerCase().includes(n.title.toLowerCase())
+                )
+              );
+              
+              let subagentInfo = "";
+              if (relevantSubagents.length > 0) {
+                subagentInfo = `<div style="margin-top: 8px; padding: 8px; background: #1a2332; border-radius: 6px; border-left: 3px solid var(--accent);">
+                  <div style="font-size: 11px; color: var(--accent); font-weight: bold; margin-bottom: 4px;">💡 Sub-Agent Available:</div>
+                  ${relevantSubagents.map(agent => `
+                    <div style="font-size: 11px; margin-bottom: 2px;">
+                      <strong>${agent.name}</strong> — ${agent.description}
+                    </div>
+                  `).join("")}
+                </div>`;
+              }
+              
+              return `<li><b>${n.type}</b> — ${n.title}<br/><span class="muted">${n.instruction}</span>${meta}${subagentInfo}</li>`;
+            }
+
+function generateEnhancedMermaid(nodes, subagents) {
+  const lines = ["flowchart TD"];
+  const label = {
+    "TRIGGER": "Trigger", "SEARCH": "Search", "THINK": "Think",
+    "RESPOND": "Respond", "BRANCH": "Branch?", "LOOP": "Loop", 
+    "SUBAGENT": "Sub-agent", "ACTION": "Action"
+  };
+  
+  // Add nodes with sub-agent annotations
+  for (const n of nodes) {
+    const shape = {
+      "TRIGGER": "([{}])", 
+      "RESPOND": "([{}])",
+      "BRANCH": "{{{}}}", 
+      "LOOP": "[[{}]]"
+    }.get(n.type, "[{}]");
+    
+    // Check for relevant sub-agents
+    const relevantSubagents = subagents.filter(agent => 
+      agent.integration_points && agent.integration_points.some(point => 
+        point.includes(n.id) || point.includes(n.type.toLowerCase()) || 
+        point.toLowerCase().includes(n.title.toLowerCase())
+      )
+    );
+    
+    let title = `${label[n.type]}: ${n.title}`;
+    if (relevantSubagents.length > 0) {
+      const subagentNames = relevantSubagents.map(a => a.name).join(", ");
+      title += `\\n💡 ${subagentNames}`;
+    }
+    
+    lines.push(`  ${n.id} ${shape.format(title)}`);
+  }
+  
+  // Add connections
+  for (let i = 0; i < nodes.length - 1; i++) {
+    const a = nodes[i];
+    const b = nodes[i + 1];
+    let edge = "-->";
+    if (a.type === "BRANCH") {
+      edge = "-- yes -->";
+    }
+    lines.push(`  ${a.id} ${edge} ${b.id}`);
+    if (a.type === "BRANCH") {
+      // Add 'no' edge for branching
+      lines.push(`  ${a.id} -- no --> ${b.id}`);
+    }
+  }
+  
+  return lines.join("\n");
+}
+
+async function renderMermaid(code){
+  try{
+    const { svg } = await mermaid.render("merm"+Date.now(), code);
+    document.getElementById("mwrap").innerHTML = svg;
+  }catch(e){
+    document.getElementById("mwrap").innerHTML = `<pre>${code.replace(/</g,"&lt;")}</pre>`;
+  }
+}
+
+async function generate(){
+  const problem = document.getElementById("problem").value.trim();
+  const status = document.getElementById("status");
+  if(!problem){ status.textContent="Please describe a problem first."; return; }
+  status.textContent = "Thinking…";
+  try {
+    const res = await fetch(`${API_BASE}/evaluate`, {
+      method:"POST", headers:{ "Content-Type":"application/json" },
+      body: JSON.stringify({ problem })
+    });
+    
+    if (!res.ok) {
+      throw new Error(`Server responded with ${res.status}: ${res.statusText}`);
+    }
+    
+    const data = await res.json();
+    status.textContent = "";
+    document.getElementById("results").style.display = "block";
+    
+    // Display AI Analysis
+    const analysis = document.getElementById("analysis");
+    if (data.analysis) {
+      analysis.innerHTML = `
+        <div style="margin-bottom: 12px;">
+          <strong>Domain:</strong> ${data.analysis.domain} | 
+          <strong>Complexity:</strong> ${data.analysis.complexity} | 
+          <strong>Confidence:</strong> ${(data.analysis.confidence * 100).toFixed(0)}%
+        </div>
+        <div style="margin-bottom: 8px;">
+          <strong>Key Entities:</strong> ${data.analysis.key_entities.join(", ")}
+        </div>
+        <div style="margin-bottom: 8px;">
+          <strong>Data Sources:</strong> ${data.analysis.data_sources.join(", ")}
+        </div>
+        <div style="margin-bottom: 8px;">
+          <strong>Expected Outputs:</strong> ${data.analysis.expected_outputs.join(", ")}
+        </div>
+        ${data.analysis.constraints.length > 0 ? `<div><strong>Constraints:</strong> ${data.analysis.constraints.join(", ")}</div>` : ""}
+      `;
+    }
+
+                document.getElementById("summary").textContent = data.summary;
+
+                const steps = document.getElementById("steps");
+                steps.innerHTML = data.nodes.map(n => stepLine(n, data.recommended_subagents || [])).join("");
+
+    const bl = document.getElementById("branchList");
+    bl.innerHTML = data.when_to_branch.map(x=>`<li>${x}</li>`).join("");
+
+    const ll = document.getElementById("loopList");
+    ll.innerHTML = data.when_to_loop.map(x=>`<li>${x}</li>`).join("");
+
+                const cl = document.getElementById("checklist");
+                cl.innerHTML = data.glean_builder_checklist.map(x=>`<li>${x}</li>`).join("");
+
+                // Display recommended sub-agents
+                const subagents = document.getElementById("subagents");
+                if (data.recommended_subagents && data.recommended_subagents.length > 0) {
+                  subagents.innerHTML = data.recommended_subagents.map(agent => `
+                    <div style="margin-bottom: 16px; padding: 12px; background: #0f1220; border-radius: 8px; border-left: 3px solid var(--accent);">
+                      <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 8px;">
+                        <strong style="color: var(--accent);">${agent.name}</strong>
+                        <span class="pill" style="font-size: 10px;">${agent.category}</span>
+                      </div>
+                      <div style="margin-bottom: 8px; font-size: 13px;">${agent.description}</div>
+                      <div style="margin-bottom: 6px; font-size: 12px;">
+                        <strong>Use Case:</strong> ${agent.use_case}
+                      </div>
+                      <div style="margin-bottom: 6px; font-size: 12px;">
+                        <strong>Integration Points:</strong> ${agent.integration_points.join(", ")}
+                      </div>
+                      <div style="font-size: 12px; color: #8aa1b2;">
+                        <strong>Why recommended:</strong> ${agent.rationale}
+                      </div>
+                    </div>
+                  `).join("");
+                } else {
+                  subagents.innerHTML = "<div style='text-align: center; color: #8aa1b2;'>No specific sub-agents recommended for this workflow.</div>";
+                }
+
+                document.getElementById("raw").textContent = JSON.stringify(data, null, 2);
+
+                // Generate enhanced Mermaid with sub-agent annotations
+                const enhancedMermaid = generateEnhancedMermaid(data.nodes, data.recommended_subagents || []);
+                await renderMermaid(enhancedMermaid);
+  } catch (error) {
+    status.textContent = `Error: Backend server not available at ${API_BASE}. Please start your backend server.`;
+    status.style.color = "#ff6b6b";
+    console.error("API Error:", error);
+  }
+}
+
+document.getElementById("go").addEventListener("click", generate);
+</script>
+</body>
+</html>
